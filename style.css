@@ -183,6 +183,32 @@ textarea {
   gap: 12px;
 }
 
+.script-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.script-switch button {
+  min-height: 40px;
+  padding: 0 3px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.script-switch button[aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 800;
+}
+
+.script-switch button[lang="ar"] {
+  font-size: 15px;
+}
+
 .launch-badge {
   display: inline-flex;
   align-items: center;
@@ -220,7 +246,7 @@ textarea {
   left: 0;
   z-index: 100;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   border-top: 1px solid var(--ink);
   background: var(--paper);
   padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -240,6 +266,37 @@ textarea {
   color: var(--ink);
   border-top: 2px solid transparent;
   transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+@media (max-width: 899px) {
+  .site-header-inner {
+    min-height: 58px;
+    gap: 8px;
+    padding-inline: 14px;
+  }
+
+  .brand-mark {
+    font-size: 16px;
+    flex: 0 0 auto;
+  }
+
+  .header-actions {
+    gap: 0;
+    margin-left: auto;
+  }
+
+  .launch-badge {
+    display: none;
+  }
+
+  .script-switch {
+    gap: 5px;
+    font-size: 11px;
+  }
+
+  .script-switch button {
+    min-height: 44px;
+  }
 }
 
 #nav a:hover {
