@@ -8,22 +8,22 @@ import Studio from './features/studio/Studio.jsx';
 import Profile from './features/profile/Profile.jsx';
 import { fonts } from './shared/fonts.ts';
 import { requestUpgrade } from './shared/entitlements.ts';
+import { selectScriptMode, useScriptMode } from './shared/scriptMode.ts';
 
 const h = React.createElement;
 
 const ROUTES = {
   home: { label: 'Home', title: 'TypoLab — Typography, learned by doing' },
   learn: { label: 'Learn', title: 'Learn — TypoLab' },
-  gallery: { label: 'Gallery', title: 'Gallery — TypoLab' },
+  gallery: { label: 'Research', title: 'Research — TypoLab' },
   studio: { label: 'Studio', title: 'Studio — TypoLab' },
   profile: { label: 'Profile', title: 'Profile — TypoLab' },
 };
 
 const NAV_ITEMS = [
-  { key: 'home', href: '#home', label: 'Home' },
   { key: 'learn', href: '#learn', label: 'Learn' },
-  { key: 'gallery', href: '#gallery', label: 'Gallery' },
-  { key: 'studio', href: '#studio', label: 'Studio' },
+  { key: 'studio', href: '#practise', label: 'Practise' },
+  { key: 'gallery', href: '#research', label: 'Research' },
   { key: 'profile', href: '#profile', label: 'Profile' },
 ];
 
@@ -36,9 +36,9 @@ function parseHash(rawHash) {
   const head = (slashIndex === -1 ? cleaned : cleaned.slice(0, slashIndex)).toLowerCase();
   const tail = slashIndex === -1 ? undefined : decodeURIComponent(cleaned.slice(slashIndex + 1));
 
-  if (head in ROUTES) {
-    return { route: head, param: tail || undefined };
-  }
+  if (head === 'practise') return { route: 'studio', param: tail || undefined };
+  if (head === 'research') return { route: 'gallery', param: tail || undefined };
+  if (head in ROUTES) return { route: head, param: tail || undefined };
   return { route: 'home', param: undefined };
 }
 
@@ -47,7 +47,7 @@ function renderRoute({ route, param }) {
     case 'learn':
       return h(Learn, { key: `learn:${param || ''}`, id: param });
     case 'gallery':
-      return h(Gallery, { key: 'gallery' });
+      return h(Gallery, { key: `gallery:${param || ''}`, entryId: param });
     case 'studio':
       return h(Studio, { key: `studio:${param || ''}`, boardId: param });
     case 'profile':
@@ -59,6 +59,7 @@ function renderRoute({ route, param }) {
 }
 
 function App() {
+  const scriptMode = useScriptMode();
   const [locationState, setLocationState] = useState(() => parseHash(window.location.hash));
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const contentRef = useRef(null);
@@ -167,6 +168,11 @@ function App() {
         h(
           'div',
           { className: 'header-actions' },
+          h('div', { className: 'script-switch', role: 'group', 'aria-label': 'Choose script' },
+            h('button', { type: 'button', 'aria-pressed': scriptMode === 'en', onClick: () => selectScriptMode('en') }, 'English'),
+            h('span', { 'aria-hidden': 'true' }, '|'),
+            h('button', { type: 'button', 'aria-pressed': scriptMode === 'ar', lang: 'ar', onClick: () => selectScriptMode('ar') }, 'العربية')
+          ),
           h(
             'button',
             {
