@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { DIRECTION_IDS, type DirectionId, type ScriptSide } from './directions';
 
 export type Level = 'Beginner' | 'Intermediate' | 'Expert';
 export const LEVELS: readonly Level[] = ['Beginner', 'Intermediate', 'Expert'];
@@ -13,6 +14,8 @@ export type Design = {
   align: 'left' | 'center' | 'right';
   casing: 'none' | 'uppercase' | 'lowercase';
   guides: boolean;
+  direction?: DirectionId;
+  script?: ScriptSide;
 };
 
 export type State = {
@@ -57,7 +60,7 @@ function isDate(value: unknown): value is string {
 
 function validateDesign(value: unknown): Design {
   if (!isRecord(value)) throw new TypeError('Invalid board design.');
-  const { text, font, weight, size, tracking, leading, align, casing, guides } = value;
+  const { text, font, weight, size, tracking, leading, align, casing, guides, direction, script } = value;
   if (typeof text !== 'string' || text.length > 10_000) throw new TypeError('Design text must be 10,000 characters or fewer.');
   if (typeof font !== 'string' || font.length < 1 || font.length > 200 || /^data:/i.test(font)) {
     throw new TypeError('Invalid font reference. Font files cannot be stored in progress JSON.');
@@ -69,7 +72,16 @@ function validateDesign(value: unknown): Design {
   if (align !== 'left' && align !== 'center' && align !== 'right') throw new TypeError('Invalid alignment.');
   if (casing !== 'none' && casing !== 'uppercase' && casing !== 'lowercase') throw new TypeError('Invalid casing.');
   if (typeof guides !== 'boolean') throw new TypeError('Invalid guide setting.');
-  return { text, font, weight, size, tracking, leading, align, casing, guides };
+  if (direction !== undefined && (typeof direction !== 'string' || !(DIRECTION_IDS as readonly string[]).includes(direction))) {
+    throw new TypeError('Invalid direction.');
+  }
+  if (script !== undefined && script !== 'en' && script !== 'ar') {
+    throw new TypeError('Invalid script.');
+  }
+  const validated: Design = { text, font, weight, size, tracking, leading, align, casing, guides };
+  if (direction !== undefined) validated.direction = direction as DirectionId;
+  if (script !== undefined) validated.script = script;
+  return validated;
 }
 
 function validateState(value: unknown): State {

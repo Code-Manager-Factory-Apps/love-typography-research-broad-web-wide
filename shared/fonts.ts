@@ -1,9 +1,12 @@
+import type { ScriptSide } from './directions';
+
 export type FontEntry = {
   id: string;
   name: string;
   weights: number[];
   url: string;
   licenseUrl: string;
+  script?: ScriptSide;
 };
 
 export type LoadedFont = {
@@ -104,6 +107,71 @@ export const fonts: FontEntry[] = [
     url: 'https://fonts.google.com/specimen/Space+Mono',
     licenseUrl: OFL_URL,
   },
+  // Arabic (OFL)
+  {
+    id: 'Amiri',
+    name: 'Amiri',
+    weights: [400, 700],
+    url: 'https://fonts.google.com/specimen/Amiri',
+    licenseUrl: OFL_URL,
+    script: 'ar',
+  },
+  {
+    id: 'Noto Naskh Arabic',
+    name: 'Noto Naskh Arabic',
+    weights: [400, 600, 700],
+    url: 'https://fonts.google.com/specimen/Noto+Naskh+Arabic',
+    licenseUrl: OFL_URL,
+    script: 'ar',
+  },
+  {
+    id: 'Noto Kufi Arabic',
+    name: 'Noto Kufi Arabic',
+    weights: [400, 600, 700],
+    url: 'https://fonts.google.com/specimen/Noto+Kufi+Arabic',
+    licenseUrl: OFL_URL,
+    script: 'ar',
+  },
+  {
+    id: 'Reem Kufi',
+    name: 'Reem Kufi',
+    weights: [400, 600, 700],
+    url: 'https://fonts.google.com/specimen/Reem+Kufi',
+    licenseUrl: OFL_URL,
+    script: 'ar',
+  },
+  {
+    id: 'Aref Ruqaa',
+    name: 'Aref Ruqaa',
+    weights: [400, 700],
+    url: 'https://fonts.google.com/specimen/Aref+Ruqaa',
+    licenseUrl: OFL_URL,
+    script: 'ar',
+  },
+  {
+    id: 'Cairo',
+    name: 'Cairo',
+    weights: [400, 600, 700],
+    url: 'https://fonts.google.com/specimen/Cairo',
+    licenseUrl: OFL_URL,
+    script: 'ar',
+  },
+  {
+    id: 'IBM Plex Sans Arabic',
+    name: 'IBM Plex Sans Arabic',
+    weights: [400, 600, 700],
+    url: 'https://fonts.google.com/specimen/IBM+Plex+Sans+Arabic',
+    licenseUrl: OFL_URL,
+    script: 'ar',
+  },
+  {
+    id: 'Rakkas',
+    name: 'Rakkas',
+    weights: [400],
+    url: 'https://fonts.google.com/specimen/Rakkas',
+    licenseUrl: OFL_URL,
+    script: 'ar',
+  },
 ];
 
 const fontCache = new Map<string, Promise<LoadedFont>>();
@@ -140,6 +208,33 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
+type SubsetFace = {
+  subset: string;
+  url: string;
+  unicodeRange?: string;
+};
+
+function parseSubsetFaces(cssText: string): SubsetFace[] {
+  const faces: SubsetFace[] = [];
+  const blockRe = /(?:\/\*\s*([a-z0-9-]+)\s*\*\/\s*)?@font-face\s*\{([^}]*)\}/gi;
+  let match: RegExpExecArray | null;
+  while ((match = blockRe.exec(cssText)) !== null) {
+    const subset = (match[1] ?? '').toLowerCase();
+    const body = match[2];
+    const srcMatch =
+      /src:\s*url\((['"]?)([^)'"]+\.woff2[^)'"]*)\1\)/i.exec(body) ||
+      /src:\s*url\((['"]?)([^)'"]+)\1\)/i.exec(body);
+    if (!srcMatch?.[2]) continue;
+    const rangeMatch = /unicode-range:\s*([^;]+);?/i.exec(body);
+    faces.push({
+      subset,
+      url: srcMatch[2],
+      unicodeRange: rangeMatch?.[1]?.trim(),
+    });
+  }
+  return faces;
+}
+
 function extractLatinWoff2Url(cssText: string): string {
   const latinBlock = /\/\*\s*latin\s*\*\/\s*@font-face\s*\{([^}]*)\}/i.exec(cssText);
   const blockBody = latinBlock ? latinBlock[1] : cssText;
@@ -151,11 +246,20 @@ function extractLatinWoff2Url(cssText: string): string {
   return srcMatch[2];
 }
 
-async function registerFontFace(alias: string, buffer: ArrayBuffer, weight = 400): Promise<void> {
+async function registerFontFace(
+  alias: string,
+  buffer: ArrayBuffer,
+  weight = 400,
+  unicodeRange?: string,
+): Promise<void> {
   if (typeof FontFace === 'undefined' || typeof document === 'undefined' || !document.fonts) {
     return;
   }
-  const face = new FontFace(alias, buffer, { weight: String(weight) });
+  const descriptors: FontFaceDescriptors = { weight: String(weight) };
+  if (unicodeRange) {
+    descriptors.unicodeRange = unicodeRange;
+  }
+  const face = new FontFace(alias, buffer, descriptors);
   await face.load();
   document.fonts.add(face);
 }
@@ -196,6 +300,38 @@ export function loadFont(id: string, weight: number): Promise<LoadedFont> {
       throw new Error(`Failed to fetch stylesheet for "${id}" (${cssRes.status}).`);
     }
     const cssText = await cssRes.text();
+    const alias = makeSafeAlias(id, resolvedWeight);
+
+    if (entry.script === 'ar') {
+      const faces = parseSubsetFaces(cssText);
+      const arabicFace = faces.find((f) => f.subset === 'arabic') ?? faces[0];
+      if (!arabicFace) {
+        throw new Error(`Could not locate an Arabic WOFF2 font URL in Google Fonts stylesheet for "${id}".`);
+      }
+
+      const fontRes = await fetch(arabicFace.url);
+      if (!fontRes.ok) {
+        throw new Error(`Failed to fetch Arabic WOFF2 binary for "${id}" (${fontRes.status}).`);
+      }
+      const arabicBuffer = await fontRes.arrayBuffer();
+      const mime = detectFontMime(new Uint8Array(arabicBuffer)) ?? 'font/woff2';
+      await registerFontFace(alias, arabicBuffer, resolvedWeight, arabicFace.unicodeRange);
+
+      const latinFace = faces.find((f) => f.subset === 'latin');
+      if (latinFace && latinFace.url !== arabicFace.url) {
+        const latinRes = await fetch(latinFace.url);
+        if (latinRes.ok) {
+          const latinBuffer = await latinRes.arrayBuffer();
+          await registerFontFace(alias, latinBuffer, resolvedWeight, latinFace.unicodeRange);
+        }
+      }
+
+      return {
+        family: alias,
+        dataUrl: `data:${mime};base64,${arrayBufferToBase64(arabicBuffer)}`,
+      };
+    }
+
     const woff2Url = extractLatinWoff2Url(cssText);
 
     const fontRes = await fetch(woff2Url);
@@ -204,7 +340,6 @@ export function loadFont(id: string, weight: number): Promise<LoadedFont> {
     }
     const buffer = await fontRes.arrayBuffer();
     const mime = detectFontMime(new Uint8Array(buffer)) ?? 'font/woff2';
-    const alias = makeSafeAlias(id, resolvedWeight);
     await registerFontFace(alias, buffer, resolvedWeight);
 
     return {
