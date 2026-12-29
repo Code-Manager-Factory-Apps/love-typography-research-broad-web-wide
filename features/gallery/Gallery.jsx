@@ -1,272 +1,326 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { checkEntitlement, requestUpgrade } from '../../shared/entitlements.ts';
+import { DIRECTIONS, setStudioPreset } from '../../shared/directions.ts';
 import { loadFont } from '../../shared/fonts.ts';
+import {
+  getScriptMode,
+  setScriptMode,
+  subscribeScriptSelect,
+} from '../../shared/scriptMode.ts';
 import { LEVELS } from '../../shared/storage.ts';
-import { CONCEPTS, READING_RAIL, SPECIMENS } from './data.ts';
+import {
+  CATEGORIES,
+  DOMAIN_LIST,
+  filterEntries,
+  GALLERY_ENTRIES,
+  getEntryById,
+} from './data.ts';
+import EntryDetail from './EntryDetail.jsx';
+import SpecimenPreview from './SpecimenPreview.jsx';
 import './gallery.css';
 
-const FALLBACK_STACK = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+const PAGE_SIZE = 12;
 
-function faceKey(fontId, weight) {
-  return `${fontId}::${weight}`;
-}
+const CATEGORY_LABELS = new Map(CATEGORIES.map((item) => [item.id, item.label]));
+const DIRECTION_LABELS = new Map(DIRECTIONS.map((item) => [item.id, item.label]));
+const CATEGORY_IDS = new Set(CATEGORIES.map((item) => item.id));
+const DIRECTION_IDS = new Set(DIRECTIONS.map((item) => item.id));
+const LEVEL_SET = new Set(LEVELS);
 
-function collectFontPairs(specimens) {
-  const map = new Map();
-  for (const item of specimens) {
-    map.set(faceKey(item.fontId, item.weight), { id: item.fontId, weight: item.weight });
-    if (item.secondaryFontId && item.secondaryWeight) {
-      map.set(faceKey(item.secondaryFontId, item.secondaryWeight), {
-        id: item.secondaryFontId,
-        weight: item.secondaryWeight,
-      });
-    }
-  }
-  return Array.from(map.entries());
-}
+const SCRIPT_OPTIONS = [
+  { id: '', label: 'All' },
+  { id: 'en', label: 'English' },
+  { id: 'ar', label: 'Arabic' },
+];
 
-const ALL_FONT_PAIRS = collectFontPairs(SPECIMENS);
-
-function renderSpecimenArt(item, primaryFamily, secondaryFamily) {
-  const { composition } = item;
-  const primaryStyle = { fontFamily: primaryFamily, fontWeight: item.weight };
-  const secondaryStyle = secondaryFamily
-    ? { fontFamily: secondaryFamily, fontWeight: item.secondaryWeight ?? 400 }
-    : undefined;
-
-  switch (composition.kind) {
-    case 'kerning-pair':
-      return (
-        <div className="gallery-art gallery-art-kerning" style={primaryStyle}>
-          <span className="gallery-art-kicker">{composition.kicker}</span>
-          <div className="gallery-kerning-word" aria-label={composition.headline}>
-            <span>A</span>
-            <span className="gallery-kern-tight">V</span>
-            <span className="gallery-kern-tight">A</span>
-            <span>TAR</span>
-          </div>
-          <div className="gallery-carets" aria-hidden="true">
-            <span />
-            <span />
-          </div>
-          {composition.subline && <p className="gallery-art-sub">{composition.subline}</p>}
-        </div>
-      );
-
-    case 'caps-track':
-      return (
-        <div className="gallery-art gallery-art-caps" style={primaryStyle}>
-          <span className="gallery-art-kicker">{composition.kicker}</span>
-          <p className="gallery-caps-line">{composition.headline}</p>
-          {composition.subline && <p className="gallery-art-sub">{composition.subline}</p>}
-        </div>
-      );
-
-    case 'columns':
-      return (
-        <div className="gallery-art gallery-art-columns" style={primaryStyle}>
-          <span className="gallery-art-kicker">{composition.kicker}</span>
-          <p className="gallery-specimen-headline">{composition.headline}</p>
-          <div className="gallery-mini-cols" aria-hidden="true">
-            <span>01</span>
-            <span>02</span>
-            <span>03</span>
-          </div>
-          {composition.body && <p className="gallery-art-body">{composition.body}</p>}
-        </div>
-      );
-
-    case 'baseline':
-      return (
-        <div className="gallery-art gallery-art-baseline" style={primaryStyle}>
-          <span className="gallery-art-kicker">{composition.kicker}</span>
-          <p className="gallery-specimen-headline">{composition.headline}</p>
-          {composition.body && <p className="gallery-art-body">{composition.body}</p>}
-        </div>
-      );
-
-    case 'contrast-glyph':
-      return (
-        <div className="gallery-art gallery-art-contrast" style={primaryStyle}>
-          <span className="gallery-art-kicker">{composition.kicker}</span>
-          <p className="gallery-giant-glyph">{composition.headline}</p>
-          {composition.subline && <p className="gallery-art-sub">{composition.subline}</p>}
-        </div>
-      );
-
-    case 'tabular':
-      return (
-        <div className="gallery-art gallery-art-tabular" style={primaryStyle}>
-          <span className="gallery-art-kicker">{composition.kicker}</span>
-          <div className="gallery-tabular-stack">
-            <span className="gallery-tabular-lead">{composition.headline}</span>
-            {composition.subline &&
-              composition.subline.split('\n').map((line) => (
-                <span key={line} className="gallery-tabular-row">
-                  {line}
-                </span>
-              ))}
-          </div>
-        </div>
-      );
-
-    case 'hanging':
-      return (
-        <div className="gallery-art gallery-art-hanging" style={primaryStyle}>
-          <span className="gallery-art-kicker">{composition.kicker}</span>
-          <blockquote className="gallery-hanging-quote">{composition.headline}</blockquote>
-          {composition.body && <p className="gallery-art-body">{composition.body}</p>}
-        </div>
-      );
-
-    case 'pairing-editorial':
-    case 'pairing-technical':
-      return (
-        <div className="gallery-art gallery-art-pairing" style={primaryStyle}>
-          <span className="gallery-art-kicker" style={secondaryStyle}>
-            {composition.kicker}
-          </span>
-          <p className="gallery-specimen-headline">{composition.headline}</p>
-          {composition.body && (
-            <p className="gallery-art-body" style={secondaryStyle}>
-              {composition.body}
-            </p>
-          )}
-        </div>
-      );
-
-    default:
-      return (
-        <div className={`gallery-art gallery-art-${composition.kind}`} style={primaryStyle}>
-          <span className="gallery-art-kicker">{composition.kicker}</span>
-          <p className="gallery-specimen-headline">{composition.headline}</p>
-          {composition.subline && <p className="gallery-art-sub">{composition.subline}</p>}
-          {composition.body && <p className="gallery-art-body">{composition.body}</p>}
-        </div>
-      );
+function readEntryIdFromHash() {
+  if (typeof window === 'undefined') return null;
+  const cleaned = (window.location.hash || '').replace(/^#\/?/, '').trim();
+  if (!cleaned) return null;
+  const slashIndex = cleaned.indexOf('/');
+  if (slashIndex === -1) return null;
+  const route = cleaned.slice(0, slashIndex).toLowerCase();
+  if (route !== 'gallery' && route !== 'research') return null;
+  const rawId = cleaned.slice(slashIndex + 1);
+  if (!rawId) return null;
+  try {
+    return decodeURIComponent(rawId);
+  } catch {
+    return rawId;
   }
 }
 
-export default function Gallery() {
-  const [levelFilter, setLevelFilter] = useState('All');
-  const [conceptFilter, setConceptFilter] = useState('All');
-  const [faces, setFaces] = useState(() => {
-    const initial = {};
-    for (const [key] of ALL_FONT_PAIRS) {
-      initial[key] = { status: 'loading' };
-    }
-    return initial;
-  });
+function activeGalleryPrefix() {
+  if (typeof window === 'undefined') return '#research';
+  const cleaned = (window.location.hash || '').replace(/^#\/?/, '').toLowerCase();
+  return cleaned.startsWith('gallery') ? '#gallery' : '#research';
+}
 
-  const levelAllRef = useRef(null);
-  const mountedRef = useRef(true);
+function writeHashForEntry(id) {
+  if (typeof window === 'undefined') return;
+  const prefix = activeGalleryPrefix();
+  const target = id ? `${prefix}/${encodeURIComponent(id)}` : prefix;
+  if (window.location.hash !== target) {
+    window.location.hash = target;
+  }
+}
 
-  const loadPair = useCallback((key, id, weight) => {
-    setFaces((prev) => ({
-      ...prev,
-      [key]: { status: 'loading' },
-    }));
+export function Gallery({ entryId }) {
+  const [query, setQuery] = useState('');
+  const [scriptFilter, setScriptFilter] = useState(() => (getScriptMode() === 'ar' ? 'ar' : ''));
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [directionFilter, setDirectionFilter] = useState('');
+  const [levelFilter, setLevelFilter] = useState('');
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [openId, setOpenId] = useState(() => entryId ?? readEntryIdFromHash());
 
-    loadFont(id, weight)
-      .then((loaded) => {
-        if (!mountedRef.current) return;
-        setFaces((prev) => ({
-          ...prev,
-          [key]: { status: 'ready', family: loaded.family },
-        }));
-      })
-      .catch((err) => {
-        if (!mountedRef.current) return;
-        setFaces((prev) => ({
-          ...prev,
-          [key]: {
-            status: 'error',
-            error: err instanceof Error ? err.message : 'Unable to load specimen face.',
-          },
-        }));
-      });
+  const requestedFontsRef = useRef(new Set());
+
+  // Sync with header English | العربية switch when user selects a script mode globally.
+  useEffect(() => {
+    return subscribeScriptSelect((nextScript) => {
+      setScriptFilter(nextScript);
+      setVisibleCount(PAGE_SIZE);
+    });
   }, []);
 
+  // Sync deep-linked entryId prop from router.
   useEffect(() => {
-    mountedRef.current = true;
-    for (const [key, pair] of ALL_FONT_PAIRS) {
-      loadPair(key, pair.id, pair.weight);
+    if (entryId !== undefined) {
+      setOpenId(entryId || null);
     }
-    return () => {
-      mountedRef.current = false;
+  }, [entryId]);
+
+  // Fallback hashchange listener when mounted without explicit entryId updates.
+  useEffect(() => {
+    if (entryId !== undefined || typeof window === 'undefined') return undefined;
+    const onHashChange = () => {
+      setOpenId(readEntryIdFromHash());
     };
-  }, [loadPair]);
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [entryId]);
 
-  const hasAllAccess = checkEntitlement('gallery.all');
-  const availableSpecimens = useMemo(
-    () => (hasAllAccess ? SPECIMENS : SPECIMENS.slice(0, 3)),
-    [hasAllAccess]
+  const filteredEntries = useMemo(
+    () =>
+      filterEntries(GALLERY_ENTRIES, {
+        query,
+        script: scriptFilter,
+        category: categoryFilter,
+        direction: directionFilter,
+        level: levelFilter,
+      }),
+    [query, scriptFilter, categoryFilter, directionFilter, levelFilter]
   );
 
-  const filteredSpecimens = useMemo(() => {
-    return availableSpecimens.filter((item) => {
-      const levelOk = levelFilter === 'All' || item.level === levelFilter;
-      const conceptOk = conceptFilter === 'All' || item.concept === conceptFilter;
-      return levelOk && conceptOk;
+  const visibleEntries = useMemo(
+    () => filteredEntries.slice(0, visibleCount),
+    [filteredEntries, visibleCount]
+  );
+
+  const hasMore = visibleCount < filteredEntries.length;
+  const remainingCount = Math.max(0, filteredEntries.length - visibleEntries.length);
+
+  const hasActiveFilters = Boolean(
+    query.trim() || scriptFilter || categoryFilter || directionFilter || levelFilter
+  );
+
+  // Per-page lazy font loading: only request fonts for currently visible cards.
+  useEffect(() => {
+    for (const entry of visibleEntries) {
+      const key = `${entry.fontId}::${entry.weight}`;
+      if (requestedFontsRef.current.has(key)) continue;
+      requestedFontsRef.current.add(key);
+      loadFont(entry.fontId, entry.weight).catch(() => {
+        // Fallback stack handles failed loads gracefully.
+      });
+    }
+  }, [visibleEntries]);
+
+  const selectedEntry = useMemo(
+    () => (openId ? getEntryById(openId) ?? null : null),
+    [openId]
+  );
+
+  const openEntry = useCallback((entry) => {
+    if (!entry) return;
+    setOpenId(entry.id);
+    writeHashForEntry(entry.id);
+  }, []);
+
+  const closeEntry = useCallback(() => {
+    setOpenId(null);
+    if (typeof window !== 'undefined') {
+      const cleaned = (window.location.hash || '').replace(/^#\/?/, '').toLowerCase();
+      if (cleaned.startsWith('gallery/') || cleaned.startsWith('research/')) {
+        writeHashForEntry(null);
+      }
+    }
+  }, []);
+
+  const handleScriptSelect = useCallback((nextScript) => {
+    setScriptFilter(nextScript);
+    setVisibleCount(PAGE_SIZE);
+    if (nextScript === 'en' || nextScript === 'ar') {
+      setScriptMode(nextScript);
+    }
+  }, []);
+
+  const handleCategorySelect = useCallback((nextCategory) => {
+    setCategoryFilter((prev) => (prev === nextCategory ? '' : nextCategory));
+    setVisibleCount(PAGE_SIZE);
+  }, []);
+
+  const handleDirectionSelect = useCallback((nextDirection) => {
+    setDirectionFilter((prev) => (prev === nextDirection ? '' : nextDirection));
+    setVisibleCount(PAGE_SIZE);
+  }, []);
+
+  const handleLevelSelect = useCallback((nextLevel) => {
+    setLevelFilter((prev) => (prev === nextLevel ? '' : nextLevel));
+    setVisibleCount(PAGE_SIZE);
+  }, []);
+
+  const handleQueryChange = useCallback((event) => {
+    setQuery(event.target.value);
+    setVisibleCount(PAGE_SIZE);
+  }, []);
+
+  const clearAllFilters = useCallback(() => {
+    setQuery('');
+    setScriptFilter('');
+    setCategoryFilter('');
+    setDirectionFilter('');
+    setLevelFilter('');
+    setVisibleCount(PAGE_SIZE);
+  }, []);
+
+  const handleSurprise = useCallback(() => {
+    const pool = filteredEntries.length > 0 ? filteredEntries : GALLERY_ENTRIES;
+    if (pool.length === 0) return;
+    const candidates =
+      pool.length > 1 && openId ? pool.filter((item) => item.id !== openId) : pool;
+    const pick = candidates[Math.floor(Math.random() * candidates.length)];
+    if (pick) {
+      openEntry(pick);
+    }
+  }, [filteredEntries, openId, openEntry]);
+
+  const handleSelectTag = useCallback(
+    (tag) => {
+      if (CATEGORY_IDS.has(tag)) {
+        setCategoryFilter(tag);
+      } else if (DIRECTION_IDS.has(tag)) {
+        setDirectionFilter(tag);
+      } else if (tag === 'Arabic') {
+        setScriptFilter('ar');
+        setScriptMode('ar');
+      } else if (tag === 'English') {
+        setScriptFilter('en');
+        setScriptMode('en');
+      } else if (LEVEL_SET.has(tag)) {
+        setLevelFilter(tag);
+      } else {
+        setQuery(tag);
+      }
+      setVisibleCount(PAGE_SIZE);
+      closeEntry();
+    },
+    [closeEntry]
+  );
+
+  const handleOpenInStudio = useCallback((entry) => {
+    if (!entry) return;
+    setStudioPreset({
+      entryId: entry.id,
+      title: entry.title,
+      text: entry.sampleText,
+      font: entry.fontId,
+      weight: entry.weight,
+      direction: entry.direction,
+      script: entry.script,
+      ...(entry.studioDefaults || {}),
     });
-  }, [availableSpecimens, levelFilter, conceptFilter]);
-
-  const isFiltered = levelFilter !== 'All' || conceptFilter !== 'All';
-
-  const failedPairs = useMemo(
-    () => ALL_FONT_PAIRS.filter(([key]) => faces[key]?.status === 'error'),
-    [faces]
-  );
-
-  function clearFilters(restoreFocus = false) {
-    setLevelFilter('All');
-    setConceptFilter('All');
-    if (restoreFocus && levelAllRef.current) {
-      levelAllRef.current.focus();
+    if (typeof window !== 'undefined') {
+      window.location.hash = `#studio/preset:${encodeURIComponent(entry.id)}`;
     }
-  }
+  }, []);
 
-  function retryAllFailed() {
-    for (const [key, pair] of failedPairs) {
-      loadPair(key, pair.id, pair.weight);
-    }
-  }
-
-  const conceptLabelMap = useMemo(() => {
-    const map = {};
-    for (const c of CONCEPTS) {
-      map[c.id] = c.label;
-    }
-    return map;
+  const handleLoadMore = useCallback(() => {
+    setVisibleCount((count) => count + PAGE_SIZE);
   }, []);
 
   return (
-    <section id="gallery" aria-labelledby="gallery-title">
+    <section id="gallery" className="wrap" aria-labelledby="gallery-title">
       <header className="gallery-masthead">
-        <p className="kicker">GALLERY / CURATED SPECIMEN WALL</p>
-        <h1 id="gallery-title">
-          Type in use,
-          <br />
-          closely read.
-        </h1>
+        <p className="kicker">
+          Research · {GALLERY_ENTRIES.length} entries · {DOMAIN_LIST.length} sources
+        </p>
+        <h1 id="gallery-title">Web-Wide Typography Research</h1>
         <p className="gallery-deck">
-          Twelve live specimens set in open-licensed faces. Filter by concept or level to study what each typographic decision does.
+          A broad, credited archive of editorial, poster, signage, calligraphy, packaging,
+          digital, and Arabic typographic traditions across {DOMAIN_LIST.length} real sources.
+          Every card renders a self-made specimen preview alongside its original credit and link.
         </p>
       </header>
 
-      <div className="gallery-controls" aria-label="Filter specimens">
-        <div className="gallery-filter-row">
+      <div className="gallery-controls" role="region" aria-label="Filter and search gallery">
+        <div className="gallery-search-row">
+          <div className="gallery-search-field">
+            <label htmlFor="gallery-search-input" className="kicker">
+              Search archive
+            </label>
+            <input
+              id="gallery-search-input"
+              type="search"
+              className="gallery-search-input"
+              value={query}
+              onChange={handleQueryChange}
+              placeholder="Search title, designer, note, or tags…"
+              autoComplete="off"
+            />
+          </div>
+          <button
+            type="button"
+            className="btn gallery-surprise-btn"
+            onClick={handleSurprise}
+          >
+            Surprise me <span aria-hidden="true">✳</span>
+          </button>
+        </div>
+
+        <div className="gallery-filter-grid">
           <div className="gallery-filter-group">
-            <span className="kicker" id="gallery-level-label">
+            <span className="kicker" id="filter-script-label">
+              Script
+            </span>
+            <div className="gallery-chips" role="group" aria-labelledby="filter-script-label">
+              {SCRIPT_OPTIONS.map((option) => (
+                <button
+                  key={option.id || 'all'}
+                  type="button"
+                  className="chip"
+                  aria-pressed={scriptFilter === option.id}
+                  onClick={() => handleScriptSelect(option.id)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="gallery-filter-group">
+            <span className="kicker" id="filter-level-label">
               Level
             </span>
-            <div className="gallery-chips" role="group" aria-labelledby="gallery-level-label">
+            <div className="gallery-chips" role="group" aria-labelledby="filter-level-label">
               <button
-                ref={levelAllRef}
                 type="button"
                 className="chip"
-                aria-pressed={levelFilter === 'All'}
-                onClick={() => setLevelFilter('All')}
+                aria-pressed={levelFilter === ''}
+                onClick={() => {
+                  setLevelFilter('');
+                  setVisibleCount(PAGE_SIZE);
+                }}
               >
                 All
               </button>
@@ -276,7 +330,7 @@ export default function Gallery() {
                   type="button"
                   className="chip"
                   aria-pressed={levelFilter === level}
-                  onClick={() => setLevelFilter(level)}
+                  onClick={() => handleLevelSelect(level)}
                 >
                   {level}
                 </button>
@@ -284,28 +338,61 @@ export default function Gallery() {
             </div>
           </div>
 
-          <div className="gallery-filter-group">
-            <span className="kicker" id="gallery-concept-label">
-              Concept
+          <div className="gallery-filter-group gallery-filter-group-wide">
+            <span className="kicker" id="filter-category-label">
+              Category
             </span>
-            <div className="gallery-chips" role="group" aria-labelledby="gallery-concept-label">
+            <div className="gallery-chips" role="group" aria-labelledby="filter-category-label">
               <button
                 type="button"
                 className="chip"
-                aria-pressed={conceptFilter === 'All'}
-                onClick={() => setConceptFilter('All')}
+                aria-pressed={categoryFilter === ''}
+                onClick={() => {
+                  setCategoryFilter('');
+                  setVisibleCount(PAGE_SIZE);
+                }}
               >
                 All
               </button>
-              {CONCEPTS.map((concept) => (
+              {CATEGORIES.map((category) => (
                 <button
-                  key={concept.id}
+                  key={category.id}
                   type="button"
                   className="chip"
-                  aria-pressed={conceptFilter === concept.id}
-                  onClick={() => setConceptFilter(concept.id)}
+                  aria-pressed={categoryFilter === category.id}
+                  onClick={() => handleCategorySelect(category.id)}
                 >
-                  {concept.label}
+                  {category.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="gallery-filter-group gallery-filter-group-wide">
+            <span className="kicker" id="filter-direction-label">
+              Direction
+            </span>
+            <div className="gallery-chips" role="group" aria-labelledby="filter-direction-label">
+              <button
+                type="button"
+                className="chip"
+                aria-pressed={directionFilter === ''}
+                onClick={() => {
+                  setDirectionFilter('');
+                  setVisibleCount(PAGE_SIZE);
+                }}
+              >
+                All
+              </button>
+              {DIRECTIONS.map((direction) => (
+                <button
+                  key={direction.id}
+                  type="button"
+                  className="chip"
+                  aria-pressed={directionFilter === direction.id}
+                  onClick={() => handleDirectionSelect(direction.id)}
+                >
+                  {direction.label}
                 </button>
               ))}
             </div>
@@ -314,19 +401,23 @@ export default function Gallery() {
 
         <div className="gallery-status-bar">
           <p className="gallery-count" aria-live="polite">
-            Showing <strong>{filteredSpecimens.length}</strong> of {availableSpecimens.length} specimens
+            {filteredEntries.length === 0
+              ? `0 of ${GALLERY_ENTRIES.length} entries`
+              : `Showing ${visibleEntries.length} of ${filteredEntries.length} ${
+                  filteredEntries.length === 1 ? 'entry' : 'entries'
+                }${
+                  filteredEntries.length !== GALLERY_ENTRIES.length
+                    ? ` (filtered from ${GALLERY_ENTRIES.length})`
+                    : ''
+                }`}
           </p>
+
           <div className="gallery-status-actions">
-            {failedPairs.length > 0 && (
-              <button type="button" className="gallery-text-btn" onClick={retryAllFailed}>
-                Retry offline faces ({failedPairs.length})
-              </button>
-            )}
             <button
               type="button"
               className="gallery-clear-btn"
-              disabled={!isFiltered}
-              onClick={() => clearFilters(false)}
+              onClick={clearAllFilters}
+              disabled={!hasActiveFilters}
             >
               Clear filters
             </button>
@@ -334,153 +425,108 @@ export default function Gallery() {
         </div>
       </div>
 
-      {filteredSpecimens.length === 0 ? (
+      {filteredEntries.length === 0 ? (
         <div className="gallery-empty" role="status">
-          <p className="kicker">NO MATCHING SPECIMENS</p>
-          <h2>No prints match both filters.</h2>
+          <p className="kicker">No matching specimens</p>
+          <h2>Nothing matches your current filters</h2>
           <p>
-            No specimen combines <strong>{levelFilter}</strong> with{' '}
-            <strong>{conceptLabelMap[conceptFilter] ?? conceptFilter}</strong>. Clear the filters to return to the full wall.
+            Try broadening your search terms or clearing one of the active script, category,
+            direction, or level filters.
           </p>
-          <button type="button" className="btn" onClick={() => clearFilters(true)}>
+          <button type="button" className="btn" onClick={clearAllFilters}>
             Clear filters
           </button>
         </div>
       ) : (
-        <div className="gallery-wall" aria-label="Specimen prints">
-          {filteredSpecimens.map((item) => {
-            const pKey = faceKey(item.fontId, item.weight);
-            const primaryFace = faces[pKey];
-            const primaryFamily =
-              primaryFace?.status === 'ready' && primaryFace.family
-                ? `"${primaryFace.family}", ${FALLBACK_STACK}`
-                : FALLBACK_STACK;
-
-            let secondaryFamily;
-            let secondaryFace;
-            if (item.secondaryFontId && item.secondaryWeight) {
-              const sKey = faceKey(item.secondaryFontId, item.secondaryWeight);
-              secondaryFace = faces[sKey];
-              secondaryFamily =
-                secondaryFace?.status === 'ready' && secondaryFace.family
-                  ? `"${secondaryFace.family}", ${FALLBACK_STACK}`
-                  : FALLBACK_STACK;
-            }
-
-            const hasError =
-              primaryFace?.status === 'error' || secondaryFace?.status === 'error';
-
-            return (
-              <article
-                key={item.id}
-                className={`gallery-print gallery-surface-${item.surface} gallery-span-${item.span}`}
-              >
-                <div className="gallery-print-head">
-                  <span className="gallery-print-num">
-                    {item.number} / {conceptLabelMap[item.concept]}
-                  </span>
-                  <span className="gallery-print-level">{item.level}</span>
-                </div>
-
-                {item.accentMark && <span className="gallery-accent-mark" aria-hidden="true" />}
-
-                <div className="gallery-specimen-stage">
-                  {renderSpecimenArt(item, primaryFamily, secondaryFamily)}
-                </div>
-
-                {hasError && (
-                  <div className="gallery-face-warning" role="status">
-                    <span>Specimen face unavailable offline — showing fallback.</span>
-                    <button
-                      type="button"
-                      className="gallery-retry-btn"
-                      onClick={() => {
-                        if (primaryFace?.status === 'error') {
-                          loadPair(pKey, item.fontId, item.weight);
-                        }
-                        if (
-                          item.secondaryFontId &&
-                          item.secondaryWeight &&
-                          secondaryFace?.status === 'error'
-                        ) {
-                          loadPair(
-                            faceKey(item.secondaryFontId, item.secondaryWeight),
-                            item.secondaryFontId,
-                            item.secondaryWeight
-                          );
-                        }
-                      }}
-                    >
-                      Retry face
-                    </button>
-                  </div>
-                )}
-
-                <div className="gallery-print-body">
-                  <div className="gallery-print-title-row">
-                    <h2>{item.title}</h2>
-                    <span className="gallery-print-meta">{item.composition.meta}</span>
-                  </div>
-                  <p className="gallery-print-why">{item.why}</p>
-                </div>
-
-                <footer className="gallery-print-foot">
-                  <span className="gallery-font-label">
-                    {item.secondaryFontId
-                      ? `${item.fontId} + ${item.secondaryFontId}`
-                      : item.fontId}
-                  </span>
-                  <a
-                    className="gallery-credit-link"
-                    href={item.creditUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
+        <>
+          <div className="gallery-wall" role="list">
+            {visibleEntries.map((entry) => {
+              const categoryLabel = CATEGORY_LABELS.get(entry.category) || entry.category;
+              const directionLabel = DIRECTION_LABELS.get(entry.direction) || entry.direction;
+              return (
+                <article key={entry.id} className="gallery-card" role="listitem">
+                  <button
+                    type="button"
+                    className="gallery-card-preview-btn"
+                    onClick={() => openEntry(entry)}
+                    aria-label={`Inspect ${entry.title}`}
                   >
-                    {item.creditName} <span aria-hidden="true">↗</span>
-                  </a>
-                </footer>
-              </article>
-            );
-          })}
-        </div>
-      )}
+                    <SpecimenPreview entry={entry} size="card" />
+                  </button>
 
-      {!hasAllAccess && (
-        <div className="gallery-upgrade-banner">
-          <div>
-            <p className="kicker">FULL SPECIMEN ARCHIVE</p>
-            <p>Unlock all {SPECIMENS.length} live specimens and comparative studies.</p>
+                  <div className="gallery-card-body">
+                    <div className="gallery-card-meta">
+                      <span className="kicker">
+                        {categoryLabel} · {directionLabel}
+                      </span>
+                      <span className="gallery-card-badges">
+                        {entry.script === 'ar' && (
+                          <span className="gallery-badge gallery-badge-ar">العربية</span>
+                        )}
+                        <span className="gallery-badge">{entry.level}</span>
+                      </span>
+                    </div>
+
+                    <h2 className="gallery-card-title">
+                      <button
+                        type="button"
+                        className="gallery-card-trigger"
+                        onClick={() => openEntry(entry)}
+                      >
+                        {entry.title}
+                      </button>
+                    </h2>
+
+                    {entry.arabicTitle && (
+                      <p className="gallery-card-ar-title" lang="ar" dir="rtl">
+                        {entry.arabicTitle}
+                      </p>
+                    )}
+
+                    <p className="gallery-card-why">{entry.why}</p>
+
+                    <footer className="gallery-card-footer">
+                      <span className="gallery-card-credit">
+                        {entry.creditName} · {entry.sourceName}
+                      </span>
+                      <a
+                        className="gallery-credit-link"
+                        href={entry.sourceUrl}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                      >
+                        {entry.domain} <span aria-hidden="true">↗</span>
+                      </a>
+                    </footer>
+                  </div>
+                </article>
+              );
+            })}
           </div>
-          <button type="button" className="btn" onClick={() => requestUpgrade()}>
-            Unlock full wall
-          </button>
-        </div>
+
+          {hasMore && (
+            <div className="gallery-pagination">
+              <button
+                type="button"
+                className="btn gallery-load-more"
+                onClick={handleLoadMore}
+              >
+                Load more ({remainingCount} remaining)
+              </button>
+            </div>
+          )}
+        </>
       )}
 
-      <aside className="gallery-reading-rail" aria-labelledby="reading-rail-title">
-        <div className="gallery-rail-head">
-          <p className="kicker">FURTHER READING / VERIFIED ARCHIVES</p>
-          <h2 id="reading-rail-title">External specimen references</h2>
-        </div>
-        <ul className="gallery-rail-list">
-          {READING_RAIL.map((entry) => (
-            <li key={entry.id} className="gallery-rail-item">
-              <span className="gallery-rail-source">{entry.source}</span>
-              <a
-                className="gallery-rail-link"
-                href={entry.url}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {entry.title} <span aria-hidden="true">↗</span>
-              </a>
-              <p>{entry.note}</p>
-            </li>
-          ))}
-        </ul>
-      </aside>
+      <EntryDetail
+        entry={selectedEntry}
+        onClose={closeEntry}
+        onSelectTag={handleSelectTag}
+        onSurprise={handleSurprise}
+        onOpenInStudio={handleOpenInStudio}
+      />
     </section>
   );
 }
 
-export { Gallery };
+export default Gallery;
