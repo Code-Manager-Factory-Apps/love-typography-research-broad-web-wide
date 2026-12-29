@@ -1,5 +1,98 @@
+import type { DirectionId, ScriptSide, StudioPreset } from '../../shared/directions.ts';
 import { fonts } from '../../shared/fonts.ts';
 import type { Level } from '../../shared/storage.ts';
+import { ENTRIES_EN_A } from './entries-en-a.ts';
+import { ENTRIES_EN_B } from './entries-en-b.ts';
+import { ENTRIES_AR } from './entries-ar.ts';
+import verifiedEnA from './verified-en-a.json';
+import verifiedEnB from './verified-en-b.json';
+import verifiedAr from './verified-ar.json';
+
+export type CategoryId = 'editorial' | 'poster' | 'specimen' | 'signage' | 'calligraphy' | 'packaging' | 'web' | 'directional' | 'arabic-traditions';
+export type GalleryEntry = {
+  id: string;
+  title: string;
+  arabicTitle?: string;
+  category: CategoryId;
+  direction: DirectionId;
+  script: ScriptSide;
+  level: Level;
+  tags: string[];
+  why: string;
+  creditName: string;
+  sourceName: string;
+  sourceUrl: string;
+  domain: string;
+  year?: number;
+  fontId: string;
+  weight: number;
+  sampleText: string;
+  surface: 'paper' | 'ink' | 'ochre' | 'accent';
+  studioDefaults?: Partial<StudioPreset>;
+};
+export type VerifiedRecord = {
+  id: string;
+  title: string;
+  creditName: string;
+  sourceUrl: string;
+  domain: string;
+  httpStatus: number;
+  pageTitle: string;
+  method: string;
+  verifiedAt: string;
+};
+export type CategoryMeta = { id: CategoryId; label: string };
+export type GalleryFilters = { category?: CategoryId | ''; direction?: DirectionId | ''; script?: ScriptSide | ''; level?: Level | ''; query?: string; search?: string };
+
+export const CATEGORIES: readonly CategoryMeta[] = [
+  { id: 'editorial', label: 'Editorial' }, { id: 'poster', label: 'Poster' },
+  { id: 'specimen', label: 'Specimen' }, { id: 'signage', label: 'Signage' },
+  { id: 'calligraphy', label: 'Calligraphy' }, { id: 'packaging', label: 'Packaging' },
+  { id: 'web', label: 'Web & UI' }, { id: 'directional', label: 'Directional' },
+  { id: 'arabic-traditions', label: 'Arabic traditions' },
+] as const;
+
+export const GALLERY_ENTRIES: readonly GalleryEntry[] = [...ENTRIES_EN_A, ...ENTRIES_EN_B, ...ENTRIES_AR].map((entry) => ({
+  ...entry,
+  ...(typeof entry.year === 'string' ? { year: Number(entry.year) } : {}),
+}));
+
+const records = [...verifiedEnA, ...verifiedEnB, ...verifiedAr] as VerifiedRecord[];
+export const VERIFIED_RECORDS: readonly VerifiedRecord[] = records;
+export const DOMAIN_LIST: readonly string[] = [...new Set(GALLERY_ENTRIES.map((entry) => entry.domain))].sort((a, b) => a.localeCompare(b));
+
+function assertCatalogIntegrity(): void {
+  const ids = new Set<string>();
+  for (const entry of GALLERY_ENTRIES) {
+    if (ids.has(entry.id)) throw new Error(`Duplicate gallery entry id: ${entry.id}`);
+    ids.add(entry.id);
+    const url = new URL(entry.sourceUrl);
+    if (url.protocol !== 'https:' || /(^|\/)(search|search\.php|results?)(\/|$)/i.test(url.pathname) || ['q', 'query', 'search'].some((key) => url.searchParams.has(key))) {
+      throw new Error(`Gallery source must be a direct HTTPS page: ${entry.sourceUrl}`);
+    }
+    if (!entry.title || !entry.creditName || !entry.why || !entry.sampleText) throw new Error(`Incomplete gallery entry: ${entry.id}`);
+  }
+}
+assertCatalogIntegrity();
+
+export function filterEntries(entries: readonly GalleryEntry[] = GALLERY_ENTRIES, filters: GalleryFilters = {}): GalleryEntry[] {
+  const query = (filters.query ?? filters.search ?? '').trim().toLocaleLowerCase();
+  return entries.filter((entry) => {
+    if (filters.category && entry.category !== filters.category) return false;
+    if (filters.direction && entry.direction !== filters.direction) return false;
+    if (filters.script && entry.script !== filters.script) return false;
+    if (filters.level && entry.level !== filters.level) return false;
+    if (!query) return true;
+    return [entry.title, entry.arabicTitle, entry.creditName, entry.sourceName, entry.why, entry.domain, ...entry.tags]
+      .filter(Boolean).join(' ').toLocaleLowerCase().includes(query);
+  });
+}
+
+export function getEntryById(id: string): GalleryEntry | undefined {
+  return GALLERY_ENTRIES.find((entry) => entry.id === id);
+}
+
+
 
 export type Concept =
   | 'hierarchy'
