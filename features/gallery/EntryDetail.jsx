@@ -5,7 +5,10 @@ export default function EntryDetail({ entry, onClose, onSelectTag, onSurprise, o
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
 
+  const isOpen = Boolean(entry);
+
   useEffect(() => {
+    if (!isOpen) return undefined;
     const previousFocus = document.activeElement;
     closeRef.current?.focus();
     const onKeyDown = (event) => {
@@ -19,7 +22,7 @@ export default function EntryDetail({ entry, onClose, onSelectTag, onSurprise, o
     };
     document.addEventListener('keydown', onKeyDown);
     return () => { document.removeEventListener('keydown', onKeyDown); previousFocus?.focus?.(); };
-  }, [onClose]);
+  }, [isOpen, onClose]);
 
   if (!entry) return null;
   const stop = (event) => event.stopPropagation();

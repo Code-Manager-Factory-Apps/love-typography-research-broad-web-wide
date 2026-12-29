@@ -45,7 +45,7 @@ function readEntryIdFromHash() {
   try {
     return decodeURIComponent(rawId);
   } catch {
-    return rawId;
+    return null;
   }
 }
 

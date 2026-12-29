@@ -112,4 +112,28 @@ describe('web-wide research gallery', () => {
     expect(window.location.hash).toContain('#studio/preset:');
     expect(JSON.parse(sessionStorage.getItem('typolab.studioPreset')).title).toBe(title);
   });
+
+  it('preserves filters across detail open/close and applies clicked tags while mounted', async () => {
+    await render(<Gallery entryId={null} />);
+    const angledChip = [...document.querySelectorAll('.gallery-chips button')].find((button) => button.textContent === 'Angled');
+    click(angledChip);
+    expect(angledChip.getAttribute('aria-pressed')).toBe('true');
+    const firstBtn = find('.gallery-card-title button');
+    click(firstBtn);
+    const openedHash = window.location.hash.replace(/^#(?:research|gallery)\//, '');
+    await render(<Gallery entryId={decodeURIComponent(openedHash)} />);
+    expect(find('[role="dialog"]')).toBeTruthy();
+    const tagBtn = find('[role="dialog"] .tag-chip');
+    click(tagBtn);
+    await render(<Gallery entryId={null} />);
+    expect(find('[role="dialog"]')).toBeNull();
+    expect(angledChip.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('falls back to the gallery list on malformed percent-encoded hashes', async () => {
+    window.history.replaceState({}, '', '/#research/%E0%A4%A');
+    await render(<Gallery />);
+    expect(find('[role="dialog"]')).toBeNull();
+    expect(document.querySelectorAll('.gallery-card')).toHaveLength(12);
+  });
 });

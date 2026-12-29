@@ -27,6 +27,15 @@ const NAV_ITEMS = [
   { key: 'profile', href: '#profile', label: 'Profile' },
 ];
 
+function safeDecodeParam(raw) {
+  if (!raw) return undefined;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return undefined;
+  }
+}
+
 function parseHash(rawHash) {
   const cleaned = (rawHash || '').replace(/^#\/?/, '').trim();
   if (!cleaned) {
@@ -34,7 +43,7 @@ function parseHash(rawHash) {
   }
   const slashIndex = cleaned.indexOf('/');
   const head = (slashIndex === -1 ? cleaned : cleaned.slice(0, slashIndex)).toLowerCase();
-  const tail = slashIndex === -1 ? undefined : decodeURIComponent(cleaned.slice(slashIndex + 1));
+  const tail = slashIndex === -1 ? undefined : safeDecodeParam(cleaned.slice(slashIndex + 1));
 
   if (head === 'practise') return { route: 'studio', param: tail || undefined };
   if (head === 'research') return { route: 'gallery', param: tail || undefined };
@@ -47,7 +56,7 @@ function renderRoute({ route, param }) {
     case 'learn':
       return h(Learn, { key: `learn:${param || ''}`, id: param });
     case 'gallery':
-      return h(Gallery, { key: `gallery:${param || ''}`, entryId: param });
+      return h(Gallery, { key: 'gallery', entryId: param ?? null });
     case 'studio':
       return h(Studio, { key: `studio:${param || ''}`, boardId: param });
     case 'profile':
@@ -67,6 +76,7 @@ function App() {
   const returnFocusRef = useRef(null);
   const badgeRef = useRef(null);
   const isFirstRender = useRef(true);
+  const prevRouteRef = useRef(locationState.route);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -82,6 +92,14 @@ function App() {
 
     if (isFirstRender.current) {
       isFirstRender.current = false;
+      prevRouteRef.current = locationState.route;
+      return;
+    }
+
+    const stayingInGallery =
+      locationState.route === 'gallery' && prevRouteRef.current === 'gallery';
+    prevRouteRef.current = locationState.route;
+    if (stayingInGallery) {
       return;
     }
 

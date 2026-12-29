@@ -8,11 +8,11 @@ const surfaces = {
   accent: { background: '#d9e3d8', color: '#24352c', accent: '#a44a2b' },
 };
 
-function engineStyle(direction, palette) {
+function engineStyle(direction, palette, script) {
   const base = { display: 'inline-block', maxWidth: '100%', transformOrigin: 'center', transition: 'transform 180ms ease' };
   switch (direction) {
     case 'angled': return { ...base, transform: 'rotate(-7deg) skewX(-4deg)' };
-    case 'radial': return { ...base, letterSpacing: '.08em', textShadow: '0 0 1px currentColor' };
+    case 'radial': return { ...base, ...(script === 'ar' ? {} : { letterSpacing: '.08em' }), textShadow: '0 0 1px currentColor' };
     case 'vertical': return { ...base, writingMode: 'vertical-rl', textOrientation: 'mixed', maxHeight: '80%' };
     case 'mirrored': return { ...base, transform: 'scaleX(-1)' };
     case 'cut-up': return { ...base, transform: 'skewY(-5deg)', textShadow: '2px 3px 0 rgba(164,74,43,.34)' };
@@ -30,7 +30,7 @@ export default function SpecimenPreview({ entry, size = 'card' }) {
     <figure className={`specimen-preview specimen-preview-${size} specimen-surface-${entry.surface}`} style={{ background: palette.background, color: palette.color, position: 'relative', overflow: 'hidden', display: 'grid', placeItems: 'center', minHeight: isDetail ? 260 : 160, margin: 0, padding: isDetail ? '3rem 2rem' : '2rem 1.25rem', borderRadius: 4 }}>
       <span className="specimen-preview-badge" style={{ position: 'absolute', top: 12, left: 12, zIndex: 2, padding: '5px 8px', border: '1px solid currentColor', borderRadius: 2, font: '600 10px/1.2 system-ui,sans-serif', letterSpacing: '.08em', textTransform: 'uppercase', background: palette.background }}>Specimen preview</span>
       <span aria-hidden="true" style={{ position: 'absolute', inset: '18% 8%', borderTop: `1px solid ${palette.accent}55`, borderBottom: `1px solid ${palette.accent}55`, transform: entry.direction === 'angled' ? 'rotate(-7deg)' : 'none' }} />
-      <span dir={entry.script === 'ar' ? 'rtl' : 'ltr'} lang={entry.script === 'ar' ? 'ar' : 'en'} style={{ ...engineStyle(entry.direction, palette), position: 'relative', zIndex: 1, fontFamily: `"${family}", sans-serif`, fontSize: `clamp(${isDetail ? 30 : 21}px, ${isDetail ? 6 : 4.1}vw, ${isDetail ? 68 : 40}px)`, fontWeight: entry.weight, lineHeight: 1.25, textAlign: 'center', unicodeBidi: 'plaintext', direction: entry.script === 'ar' ? 'rtl' : 'ltr', overflowWrap: 'anywhere' }}>
+      <span dir={entry.script === 'ar' ? 'rtl' : 'ltr'} lang={entry.script === 'ar' ? 'ar' : 'en'} style={{ ...engineStyle(entry.direction, palette, entry.script), position: 'relative', zIndex: 1, fontFamily: family ? `"${family}", sans-serif` : 'sans-serif', fontSize: `clamp(${isDetail ? 30 : 21}px, ${isDetail ? 6 : 4.1}vw, ${isDetail ? 68 : 40}px)`, fontWeight: entry.weight, lineHeight: 1.25, textAlign: 'center', unicodeBidi: 'plaintext', direction: entry.script === 'ar' ? 'rtl' : 'ltr', overflowWrap: 'anywhere' }}>
         {text}
       </span>
       <figcaption className="sr-only">Generated specimen preview for {entry.title}, set in {entry.fontId} using the {entry.direction} direction engine.</figcaption>
